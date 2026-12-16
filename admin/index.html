@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Infinity Studio — Showcase Admin</title>
+  <link rel="icon" href="../cdn/shop/t/6/assets/favicon.png" type="image/png">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+
+  <!-- Passcode Gate -->
+  <div id="lock-screen" class="lock-screen">
+    <div class="lock-card">
+      <img src="../cdn/shop/files/92x25px-orign-logo-03.png" alt="Infinity Studio">
+      <h2>Studio Admin</h2>
+      <p>Enter your studio passcode to manage artworks, collections, WhatsApp inquiry settings, and showcase customization.</p>
+      <form id="lock-form">
+        <div class="field">
+          <input type="password" id="lock-passcode" class="input" placeholder="Enter passcode" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">Unlock Admin Panel</button>
+      </form>
+      <div id="lock-error" class="lock-error"></div>
+    </div>
+  </div>
+
+  <!-- Admin Dashboard -->
+  <div id="admin-app" class="admin-shell" style="display:none;">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="../cdn/shop/files/92x25px-orign-logo-03.png" alt="Infinity Studio">
+        <span>Showcase Manager</span>
+      </div>
+      <ul class="nav-list">
+        <li class="nav-item active" data-tab="overview">Overview</li>
+        <li class="nav-item" data-tab="items">Artworks &amp; Items</li>
+        <li class="nav-item" data-tab="collections">Collections</li>
+        <li class="nav-item" data-tab="whatsapp">WhatsApp &amp; Showcase</li>
+        <li class="nav-item" data-tab="customize">Theme &amp; Homepage</li>
+        <li class="nav-item" data-tab="publish">Publish &amp; Export</li>
+        <li class="nav-item" data-tab="security">Admin Security</li>
+      </ul>
+      <div class="sidebar-footer">
+        <a href="../index.html" target="_blank" class="btn btn-sm" style="justify-content:center;">Preview Live Site &nearr;</a>
+        <button id="btn-lock-now" type="button" class="btn btn-sm btn-danger" style="justify-content:center;">Lock Panel</button>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <h1 id="topbar-title" class="topbar-title">Overview</h1>
+        <div class="topbar-actions">
+          <span id="draft-pill" class="draft-pill">Unsaved Local Draft Active</span>
+          <button id="btn-quick-save-folder" type="button" class="btn btn-success btn-sm" title="Write catalog.json &amp; site-config.json directly to your website folder (Chrome/Edge)">Save to Folder</button>
+          <button id="btn-quick-export" type="button" class="btn btn-primary btn-sm">Export JSON</button>
+        </div>
+      </header>
+
+      <div class="content">
+        <!-- OVERVIEW -->
+        <section id="tab-overview" class="tab-pane active">
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-label">Visible Artworks</div>
+              <div id="stat-visible" class="stat-value">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Hidden Items</div>
+              <div id="stat-hidden" class="stat-value">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Collections</div>
+              <div id="stat-collections" class="stat-value">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">WhatsApp Target</div>
+              <div id="stat-wa" class="stat-value" style="font-size:18px; margin-top:10px;">-</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Quick Actions</h3>
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" id="qa-add-item">+ Add New Artwork / Item</button>
+              <button type="button" class="btn" id="qa-add-col">+ Create Collection</button>
+              <button type="button" class="btn" id="qa-whatsapp">Configure WhatsApp Inquiry</button>
+              <button type="button" class="btn" id="qa-publish">Export / Publish Changes</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><h3>How Static Publishing Works</h3></div>
+            <p style="color:var(--muted); margin:0;">
+              Every edit you make here saves immediately to your browser's local storage/IndexedDB so you can preview changes live on the website right away.
+              When you are ready to publish permanently for all visitors: click <strong>Save to Folder</strong> (Chrome/Edge) to overwrite <code>data/catalog.json</code> and <code>data/site-config.json</code> directly in your site directory, or click <strong>Export JSON</strong> and drop both files into the <code>data/</code> folder on your static host.
+            </p>
+          </div>
+        </section>
+
+        <!-- ARTWORKS & ITEMS -->
+        <section id="tab-items" class="tab-pane">
+          <div class="card">
+            <div class="card-header">
+              <h3>Catalog Items (<span id="items-count-badge">0</span>)</h3>
+              <button type="button" class="btn btn-primary" id="btn-new-item">+ Add New Item</button>
+            </div>
+            <div class="toolbar">
+              <input type="search" id="items-search" class="input search-input" placeholder="Search title, tag, slug, SKU...">
+              <select id="items-col-filter" class="input" style="max-width:220px;">
+                <option value="">All Collections</option>
+              </select>
+              <select id="items-vis-filter" class="input" style="max-width:170px;">
+                <option value="all">All Statuses</option>
+                <option value="visible">Visible Only</option>
+                <option value="hidden">Hidden Only</option>
+                <option value="featured">Featured Only</option>
+                <option value="custom">Added in Admin</option>
+              </select>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Image</th>
+                    <th>Title &amp; Slug</th>
+                    <th>Collections</th>
+                    <th>Options</th>
+                    <th>Status</th>
+                    <th style="text-align:right;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="items-tbody"></tbody>
+              </table>
+            </div>
+            <div class="pagination-bar">
+              <span id="items-page-info">Showing 0</span>
+              <div style="display:flex; gap:8px;">
+                <button type="button" class="btn btn-sm" id="items-prev">&larr; Prev</button>
+                <button type="button" class="btn btn-sm" id="items-next">Next &rarr;</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- COLLECTIONS -->
+        <section id="tab-collections" class="tab-pane">
+          <div class="card">
+            <div class="card-header">
+              <h3>Collections (<span id="cols-count-badge">0</span>)</h3>
+              <button type="button" class="btn btn-primary" id="btn-new-col">+ Create Collection</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Cover</th>
+                    <th>Title &amp; Slug</th>
+                    <th>Items</th>
+                    <th>Status</th>
+                    <th style="text-align:right;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="cols-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- WHATSAPP & SHOWCASE -->
+        <section id="tab-whatsapp" class="tab-pane">
+          <form id="form-whatsapp" class="card">
+            <div class="card-header">
+              <h3>WhatsApp Inquiry Settings</h3>
+              <button type="submit" class="btn btn-primary">Save Settings</button>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label>WhatsApp Number (digits with country code)</label>
+                <input type="text" id="wa-number" class="input" placeholder="919500070548" required>
+              </div>
+              <div class="field">
+                <label>Display Phone Number</label>
+                <input type="text" id="wa-display-phone" class="input" placeholder="+(91) 95000 70548">
+              </div>
+              <div class="field">
+                <label>Detail Page Button Label</label>
+                <input type="text" id="wa-detail-label" class="input" placeholder="Inquire on WhatsApp">
+              </div>
+              <div class="field">
+                <label>Product Card Tooltip / Label</label>
+                <input type="text" id="wa-card-label" class="input" placeholder="Inquire on WhatsApp">
+              </div>
+            </div>
+            <div class="field">
+              <label>Prefilled Message Template (supports {title}, {variant}, {url})</label>
+              <textarea id="wa-message" class="input"></textarea>
+            </div>
+            <div class="field">
+              <label>Live Preview URL</label>
+              <input type="text" id="wa-preview" class="input" readonly style="color:var(--muted);">
+            </div>
+
+            <div class="card-header" style="margin-top:24px;"><h3>Showcase Display &amp; Labels</h3></div>
+            <div class="switch-row">
+              <div>
+                <strong>Show Prices</strong>
+                <div style="font-size:12px; color:var(--muted);">Off by default for pure gallery showcase mode.</div>
+              </div>
+              <input type="checkbox" id="sc-show-prices">
+            </div>
+            <div class="switch-row">
+              <div>
+                <strong>Show Currency / Language Switcher</strong>
+                <div style="font-size:12px; color:var(--muted);">Off by default when prices are hidden.</div>
+              </div>
+              <input type="checkbox" id="sc-show-currency">
+            </div>
+            <div class="form-grid" style="margin-top:16px;">
+              <div class="field">
+                <label>Top Nav Collections Label</label>
+                <input type="text" id="lbl-nav-cols" class="input">
+              </div>
+              <div class="field">
+                <label>Contact Email</label>
+                <input type="email" id="contact-email" class="input">
+              </div>
+            </div>
+            <div class="field">
+              <label>Footer Studio Description</label>
+              <textarea id="footer-desc" class="input" style="min-height:68px;"></textarea>
+            </div>
+          </form>
+        </section>
+
+        <!-- THEME & HOMEPAGE -->
+        <section id="tab-customize" class="tab-pane">
+          <form id="form-customize" class="card">
+            <div class="card-header">
+              <h3>Theme &amp; Homepage Customizer</h3>
+              <button type="submit" class="btn btn-primary">Save Customization</button>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label>Accent Color</label>
+                <input type="color" id="theme-accent" class="input" style="height:42px; padding:4px;">
+              </div>
+              <div class="field">
+                <label>About Section Heading</label>
+                <input type="text" id="hp-about-heading" class="input">
+              </div>
+            </div>
+            <div class="field">
+              <label>About Section Text</label>
+              <textarea id="hp-about-text" class="input"></textarea>
+            </div>
+            <div class="field">
+              <label>Custom CSS (Extensible Styling Override)</label>
+              <textarea id="theme-custom-css" class="input" placeholder="/* Optional custom CSS rules applied across the showcase */" style="font-family:monospace; min-height:130px;"></textarea>
+            </div>
+          </form>
+        </section>
+
+        <!-- PUBLISH & EXPORT -->
+        <section id="tab-publish" class="tab-pane">
+          <div class="card">
+            <div class="card-header"><h3>Publish Static Files</h3></div>
+            <p style="color:var(--muted);">
+              To make your changes live for all visitors without any backend server, export both JSON files into the <code>data/</code> directory of your site.
+            </p>
+            <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:20px;">
+              <button type="button" class="btn btn-success" id="btn-fs-save">Save Directly to Site Folder (Chrome/Edge)</button>
+              <button type="button" class="btn btn-primary" id="btn-dl-catalog">Download catalog.json</button>
+              <button type="button" class="btn btn-primary" id="btn-dl-config">Download site-config.json</button>
+            </div>
+            <hr style="border:none; border-top:1px solid var(--border); margin:20px 0;">
+            <div class="card-header"><h3>Import / Reset</h3></div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+              <label class="btn" style="cursor:pointer;">
+                Import catalog.json
+                <input type="file" id="imp-catalog" accept=".json" style="display:none;">
+              </label>
+              <label class="btn" style="cursor:pointer;">
+                Import site-config.json
+                <input type="file" id="imp-config" accept=".json" style="display:none;">
+              </label>
+              <button type="button" class="btn btn-danger" id="btn-reset-drafts">Discard Browser Drafts</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECURITY -->
+        <section id="tab-security" class="tab-pane">
+          <form id="form-security" class="card">
+            <div class="card-header">
+              <h3>Admin Passcode Gate</h3>
+              <button type="submit" class="btn btn-primary">Update Security</button>
+            </div>
+            <div class="switch-row">
+              <div>
+                <strong>Require Passcode on Admin Entry</strong>
+                <div style="font-size:12px; color:var(--muted);">Recommended when hosting `/admin/` publicly.</div>
+              </div>
+              <input type="checkbox" id="sec-require">
+            </div>
+            <div class="field" style="margin-top:14px; max-width:340px;">
+              <label>Admin Passcode</label>
+              <input type="text" id="sec-passcode" class="input" required>
+            </div>
+            <p style="font-size:12px; color:var(--muted);">
+              Note: On a pure static site, `/admin/` is hidden by URL (not linked anywhere) and gated in browser UI. Keep your exported <code>site-config.json</code> updated when changing the passcode.
+            </p>
+          </form>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Item Editor Modal -->
+  <div id="item-modal" class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <h3 id="item-modal-title">Edit Item</h3>
+        <button type="button" class="btn btn-sm" id="item-modal-close">&times;</button>
+      </div>
+      <form id="item-form" class="modal-body">
+        <input type="hidden" id="it-orig-slug">
+        <div class="form-grid">
+          <div class="field">
+            <label>Title *</label>
+            <input type="text" id="it-title" class="input" required>
+          </div>
+          <div class="field">
+            <label>URL Slug *</label>
+            <input type="text" id="it-slug" class="input" required>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Images (Upload image files or add relative path / URL)</label>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input type="text" id="it-img-url" class="input" style="flex:1;" placeholder="e.g. cdn/shop/products/Pteripus1.jpg or https://...">
+            <button type="button" class="btn" id="it-add-img-url">Add URL</button>
+            <label class="btn btn-primary" style="cursor:pointer;">
+              Upload Image(s)
+              <input type="file" id="it-img-upload" accept="image/*" multiple style="display:none;">
+            </label>
+          </div>
+          <div id="it-img-chips" class="img-chips"></div>
+        </div>
+
+        <div class="field">
+          <label>Collections</label>
+          <div id="it-cats-list" class="cats-checklist"></div>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label>Tags (comma-separated)</label>
+            <input type="text" id="it-tags" class="input" placeholder="Artist Reji, Painting, Canvas">
+          </div>
+          <div class="field">
+            <label>Reference Price (only shown if Prices enabled)</label>
+            <input type="text" id="it-price" class="input" placeholder="Rs. 25,000.00">
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Options / Variants (e.g. Sizes, Colors)</label>
+          <div id="it-variants-list"></div>
+          <button type="button" class="btn btn-sm" id="it-add-variant">+ Add Option / Variant</button>
+        </div>
+
+        <div class="field">
+          <label>Description (HTML or text)</label>
+          <textarea id="it-desc" class="input" style="min-height:110px;"></textarea>
+        </div>
+
+        <div class="form-grid">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="it-featured"> Featured on Homepage
+          </label>
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="it-hidden"> Hidden from Showcase
+          </label>
+        </div>
+      </form>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="item-modal-cancel">Cancel</button>
+        <button type="submit" form="item-form" class="btn btn-primary">Save Item</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Collection Editor Modal -->
+  <div id="col-modal" class="modal-backdrop">
+    <div class="modal-dialog" style="max-width:520px;">
+      <div class="modal-head">
+        <h3 id="col-modal-title">Edit Collection</h3>
+        <button type="button" class="btn btn-sm" id="col-modal-close">&times;</button>
+      </div>
+      <form id="col-form" class="modal-body">
+        <input type="hidden" id="co-orig-slug">
+        <div class="field">
+          <label>Collection Title *</label>
+          <input type="text" id="co-title" class="input" required>
+        </div>
+        <div class="field">
+          <label>Slug *</label>
+          <input type="text" id="co-slug" class="input" required>
+        </div>
+        <div class="field">
+          <label>Cover Image Path / URL or Upload</label>
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="co-image" class="input" placeholder="cdn/shop/collections/...">
+            <label class="btn" style="cursor:pointer;">
+              Upload
+              <input type="file" id="co-img-upload" accept="image/*" style="display:none;">
+            </label>
+          </div>
+        </div>
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+          <input type="checkbox" id="co-hidden"> Hide Collection
+        </label>
+      </form>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="col-modal-cancel">Cancel</button>
+        <button type="submit" form="col-form" class="btn btn-primary">Save Collection</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="admin.js"></script>
+</body>
+</html>

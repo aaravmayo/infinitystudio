@@ -1,0 +1,126 @@
+{
+  "siteName": "Infinity",
+  "tagline": "The Art Showcase of Artist Reji Joseph",
+  "logo": "cdn/shop/files/92x25px-orign-logo-01_613fe3a2-c668-4a0a-8e1a-9e40ba6f1ae6.png",
+  "footerLogo": "cdn/shop/files/92x25px-orign-logo-03.png",
+  "whatsapp": {
+    "number": "919500070548",
+    "displayPhone": "+(91) 95000 70548",
+    "defaultMessage": "Hello Infinity Studio, I would like to inquire about \"{title}\"{variant}.\nLink: {url}",
+    "cardButtonLabel": "Inquire on WhatsApp",
+    "detailButtonLabel": "Inquire on WhatsApp"
+  },
+  "contact": {
+    "heading": "Infinity Studio",
+    "subheading": "The Art Showcase of Artist Reji",
+    "phone": "+(91) 95000 70548",
+    "email": "reji@infinitystudio.live"
+  },
+  "showcase": {
+    "showPrices": false,
+    "showCurrencySwitcher": false,
+    "showWishlist": false,
+    "enableSearch": true
+  },
+  "labels": {
+    "navCollectionsLabel": "Collections",
+    "bannerCtaLabel": "Explore",
+    "featuredBadgeLabel": "Featured",
+    "footerAllWorksLabel": "Collections"
+  },
+  "homepage": {
+    "heroSlides": [
+      {
+        "title": "Pterippus",
+        "subtitle": "Acrylics on canvas | 4 x 5ft x 3 Panels",
+        "ctaText": "View Artwork",
+        "ctaUrl": "products/pteripus.html",
+        "image": "cdn/shop/files/slider-03.jpg"
+      },
+      {
+        "title": "Mingati",
+        "subtitle": "Acrylics on canvas | 50 x 50\"",
+        "ctaText": "View Artwork",
+        "ctaUrl": "products/mingati.html",
+        "image": "cdn/shop/files/slider-04.jpg"
+      },
+      {
+        "title": "Antares",
+        "subtitle": "Acrylics on canvas | 2 x 3ft",
+        "ctaText": "View Artwork",
+        "ctaUrl": "products/antares.html",
+        "image": "cdn/shop/files/slider-05.jpg"
+      },
+      {
+        "title": "Shere Khan",
+        "subtitle": "Oils on canvas | 100x100cm",
+        "ctaText": "View Artwork",
+        "ctaUrl": "products/shere-khan.html",
+        "image": "cdn/shop/files/slider-06.jpg"
+      },
+      {
+        "title": "Life",
+        "subtitle": "Oils on canvas 40 X 80cm | 10 Panels",
+        "ctaText": "View Artwork",
+        "ctaUrl": "products/life.html",
+        "image": "cdn/shop/files/slider-07.jpg"
+      }
+    ],
+    "aboutHeading": "About Us",
+    "aboutText": "Welcome to the magical art studio. Explore original artworks and authenticated reproductions across art and merchandise.",
+    "aboutCtaText": "Infinity Studio - Reji Joseph",
+    "aboutCtaUrl": "pages/about-us.html",
+    "featuredCategories": [
+      {
+        "title": "Original Paintings",
+        "url": "collections/art-work.html",
+        "image": "cdn/shop/files/Sika-01.jpg"
+      },
+      {
+        "title": "Canvas Prints",
+        "url": "collections/canvas.html",
+        "image": "cdn/shop/files/Mingati-canvas-04.jpg"
+      },
+      {
+        "title": "Coffee Mugs",
+        "url": "collections/coffee-cup.html",
+        "image": "cdn/shop/files/Four_02.png"
+      },
+      {
+        "title": "Mouse Pad",
+        "url": "collections/mouse-pad.html",
+        "image": "cdn/shop/files/mouse_pad.jpg"
+      },
+      {
+        "title": "T Shirts",
+        "url": "collections/t-shrits.html",
+        "image": "cdn/shop/files/Buddha_Women_T-Shirt-01.jpg"
+      },
+      {
+        "title": "Tote Bags",
+        "url": "collections/tote-bags.html",
+        "image": "cdn/shop/files/Tote-Bags-01.png"
+      }
+    ],
+    "newsletterHeading": "Subscribe to the World of Art",
+    "newsletterSubheading": "Stay up to date with new collections, the latest artworks and exhibitions."
+  },
+  "footer": {
+    "description": "Infinity is an Art Showcase created from the Art of Artist Reji Joseph who describes his work as emotional and romantic.",
+    "socials": {
+      "facebook": "https://www.facebook.com/infinitystudiolive",
+      "twitter": "https://twitter.com/infinitySTUlive",
+      "instagram": "https://www.instagram.com/infinitystudiolive/"
+    }
+  },
+  "theme": {
+    "accentColor": "#cb921e",
+    "detailBackground": "#000000",
+    "footerBackground": "#232323",
+    "customCss": ""
+  },
+  "admin": {
+    "requirePasscode": true,
+    "passcode": "infinity2026"
+  }
+}
