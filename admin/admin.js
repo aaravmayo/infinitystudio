@@ -275,7 +275,7 @@
       } else {
         pill.textContent = 'GitHub Token Needed';
         pill.className = 'mode-pill local';
-        setPublishBox('err', 'Authenticated! Add <code>GITHUB_TOKEN</code> in Cloudflare Pages Environment Variables to enable live publishing.');
+        setPublishBox('err', state.apiStatus.error || 'Authenticated! Add <code>GITHUB_TOKEN</code> in Cloudflare Worker Settings → Variables and Secrets to enable live publishing.');
       }
       $('auth-user-chip').textContent = 'Session: Encrypted Cookie';
     } else {
@@ -287,26 +287,31 @@
 
   function checkServerStatus() {
     return fetch('../api/status', { cache: 'no-store', credentials: 'same-origin' })
-      .then(function (r) {
-        if (!r.ok) return null;
-        return r.json().catch(function () { return null; });
-      })
-      .then(function (data) {
-        if (data && data.ok) {
+      .then(async function (r) {
+        var data = await r.json().catch(function () { return null; });
+        if (data && typeof data.configured === 'boolean') {
           state.apiStatus = {
             available: true,
             configured: !!data.configured,
             authenticated: !!data.authenticated,
+            error: data.error || '',
             repo: data.repo,
             branch: data.branch
           };
+        } else if (r.status >= 500) {
+          state.apiStatus = {
+            available: true,
+            configured: false,
+            authenticated: false,
+            error: 'Worker /api/status returned HTTP ' + r.status + '.'
+          };
         } else {
-          state.apiStatus = { available: false, configured: false, authenticated: false };
+          state.apiStatus = { available: false, configured: false, authenticated: false, error: '' };
         }
         applyStatusUi();
       })
       .catch(function () {
-        state.apiStatus = { available: false, configured: false, authenticated: false };
+        state.apiStatus = { available: false, configured: false, authenticated: false, error: '' };
         applyStatusUi();
       });
   }
@@ -328,7 +333,9 @@
     $('admin-app').style.display = 'none';
     $('lock-screen').style.display = 'flex';
     $('lock-passcode').value = '';
-    $('lock-error').textContent = '';
+    $('lock-error').textContent = (state.apiStatus.available && !state.apiStatus.configured && state.apiStatus.error)
+      ? state.apiStatus.error
+      : '';
   }
 
   function initAuthGate() {

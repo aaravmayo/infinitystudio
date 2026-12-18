@@ -6,10 +6,13 @@ export async function onRequestGet(context) {
   const session = await verifyAdminSession(request, env);
 
   if (!session.ok) {
-    if (session.status === 500) {
-      return jsonResponse({ ok: false, authenticated: false, configured: hasGithubToken, error: session.error }, 500);
-    }
-    return jsonResponse({ ok: true, authenticated: false, configured: hasGithubToken, authMode: 'password-hash' }, 200);
+    return jsonResponse({
+      ok: true,
+      authenticated: false,
+      configured: hasGithubToken,
+      authMode: 'password-hash',
+      ...(session.status === 500 ? { error: session.error } : {})
+    }, 200);
   }
 
   const repo = String(env.GITHUB_REPO || 'aaravmayo/infinitystudio').trim();
