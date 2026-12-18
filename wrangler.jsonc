@@ -2,6 +2,10 @@
   "name": "infinitystudio",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-18",
+  "vars": {
+    "GITHUB_BRANCH": "main",
+    "GITHUB_REPO": "aaravmayo/infinitystudio"
+  },
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
