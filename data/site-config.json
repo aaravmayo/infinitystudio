@@ -120,7 +120,12 @@
     "customCss": ""
   },
   "admin": {
-    "requirePasscode": true,
-    "passcode": "infinity2026"
+    "authMode": "password-hash",
+    "passwordHash": {
+      "alg": "PBKDF2-SHA256",
+      "iterations": 100000,
+      "salt": "c0ee51d279ff3c11aaeed5ac88903fd6",
+      "hash": "105c38b3bcf349f928a24108de9b3c370bf9f72bd0df736f47ace4d2696fdf29"
+    }
   }
 }

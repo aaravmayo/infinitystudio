@@ -3,7 +3,8 @@
 
   var STORAGE_CONFIG_KEY = 'infinity_admin_config_v1';
   var STORAGE_CATALOG_FLAG = 'infinity_admin_has_catalog_v1';
-  var SESSION_UNLOCK_KEY = 'infinity_admin_unlocked_v1';
+  var STORAGE_DELETES_KEY = 'infinity_admin_deletes_v1';
+  var SESSION_LOCAL_UNLOCK = 'infinity_admin_local_unlocked_v1';
   var IDB_NAME = 'infinity_showcase_db';
   var IDB_STORE = 'drafts';
 
@@ -12,7 +13,12 @@
     baseCatalog: null,
     config: null,
     catalog: null,
+    pendingUploads: {}, // dataUrl -> { base64, ext, nameHint }
+    deletedFiles: [],
     hasDraft: false,
+    apiStatus: { available: false, configured: false, authenticated: false },
+    appInitialized: false,
+    isPublishing: false,
     page: 1,
     perPage: 25,
     editingImages: [],
@@ -26,7 +32,7 @@
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(toast._t);
-    toast._t = setTimeout(function () { el.classList.remove('show'); }, 3000);
+    toast._t = setTimeout(function () { el.classList.remove('show'); }, 3200);
   }
 
   function escHtml(s) {
@@ -68,27 +74,24 @@
     });
   }
 
-  function readIdbCatalog() {
-    if (!window.indexedDB || !localStorage.getItem(STORAGE_CATALOG_FLAG)) return Promise.resolve(null);
+  function idbGet(key) {
+    if (!window.indexedDB) return Promise.resolve(null);
     return openDb().then(function (db) {
       return new Promise(function (resolve) {
         var tx = db.transaction(IDB_STORE, 'readonly');
-        var r = tx.objectStore(IDB_STORE).get('catalog');
+        var r = tx.objectStore(IDB_STORE).get(key);
         r.onsuccess = function () { resolve(r.result || null); };
         r.onerror = function () { resolve(null); };
       });
     }).catch(function () { return null; });
   }
 
-  function writeIdbCatalog(catalog) {
+  function idbPut(key, val) {
     return openDb().then(function (db) {
       return new Promise(function (resolve, reject) {
         var tx = db.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).put(catalog, 'catalog');
-        tx.oncomplete = function () {
-          localStorage.setItem(STORAGE_CATALOG_FLAG, '1');
-          resolve();
-        };
+        tx.objectStore(IDB_STORE).put(val, key);
+        tx.oncomplete = resolve;
         tx.onerror = reject;
       });
     });
@@ -97,10 +100,14 @@
   function clearDrafts() {
     localStorage.removeItem(STORAGE_CONFIG_KEY);
     localStorage.removeItem(STORAGE_CATALOG_FLAG);
+    localStorage.removeItem(STORAGE_DELETES_KEY);
+    state.pendingUploads = {};
+    state.deletedFiles = [];
     return openDb().then(function (db) {
       return new Promise(function (resolve) {
         var tx = db.transaction(IDB_STORE, 'readwrite');
         tx.objectStore(IDB_STORE).delete('catalog');
+        tx.objectStore(IDB_STORE).delete('pendingUploads');
         tx.oncomplete = resolve;
       });
     }).catch(function () {});
@@ -115,7 +122,12 @@
   function saveCatalogDraft() {
     state.hasDraft = true;
     updateDraftBadge();
-    return writeIdbCatalog(state.catalog);
+    localStorage.setItem(STORAGE_CATALOG_FLAG, '1');
+    localStorage.setItem(STORAGE_DELETES_KEY, JSON.stringify(state.deletedFiles || []));
+    return Promise.all([
+      idbPut('catalog', state.catalog),
+      idbPut('pendingUploads', state.pendingUploads)
+    ]);
   }
 
   function updateDraftBadge() {
@@ -128,12 +140,264 @@
     return '../' + rel;
   }
 
+  function setPublishBox(kind, html) {
+    var box = $('publish-progress-box');
+    var txt = $('publish-progress-text');
+    if (!html) {
+      box.className = 'publish-progress-box';
+      txt.innerHTML = '';
+      return;
+    }
+    box.className = 'publish-progress-box visible' + (kind ? ' ' + kind : '');
+    txt.innerHTML = html;
+  }
+
+  // Client-side image optimization: max 1600px, WebP (or JPEG fallback)
+  function optimizeImageFile(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('Failed to read image file.')); };
+      reader.onload = function (ev) {
+        var rawDataUrl = ev.target.result;
+        var img = new Image();
+        img.onerror = function () {
+          // Non-raster or fallback: store raw
+          var m = rawDataUrl.match(/^data:image\/([a-z0-9+]+);base64,(.+)$/i);
+          resolve({
+            dataUrl: rawDataUrl,
+            base64: m ? m[2] : rawDataUrl.split(',')[1],
+            ext: m ? (m[1].toLowerCase().replace('jpeg', 'jpg').replace('svg+xml', 'svg')) : 'png',
+            nameHint: slugify(file.name.replace(/\.[^.]+$/, ''))
+          });
+        };
+        img.onload = function () {
+          var maxDim = 1600;
+          var w = img.naturalWidth || img.width;
+          var h = img.naturalHeight || img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+            else { w = Math.round((w * maxDim) / h); h = maxDim; }
+          }
+          var canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          var ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+
+          var mime = 'image/webp';
+          var ext = 'webp';
+          var outUrl = canvas.toDataURL(mime, 0.86);
+          if (!outUrl.startsWith('data:image/webp')) {
+            mime = 'image/jpeg';
+            ext = 'jpg';
+            outUrl = canvas.toDataURL(mime, 0.86);
+          }
+          var b64 = outUrl.split(',')[1] || '';
+          resolve({
+            dataUrl: outUrl,
+            base64: b64,
+            ext: ext,
+            nameHint: slugify(file.name.replace(/\.[^.]+$/, ''))
+          });
+        };
+        img.src = rawDataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function hexFromBytes(bytes) {
+    return Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  }
+
+  function bytesFromHex(hex) {
+    var clean = String(hex || '').trim();
+    var out = new Uint8Array(clean.length / 2);
+    for (var i = 0; i < out.length; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+    return out;
+  }
+
+  async function hashPasswordPbkdf2(password) {
+    var salt = new Uint8Array(16);
+    window.crypto.getRandomValues(salt);
+    var iterations = 100000;
+    var keyMaterial = await window.crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(String(password)),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    );
+    var bits = await window.crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: salt, iterations: iterations, hash: 'SHA-256' },
+      keyMaterial,
+      256
+    );
+    return {
+      alg: 'PBKDF2-SHA256',
+      iterations: iterations,
+      salt: hexFromBytes(salt),
+      hash: hexFromBytes(new Uint8Array(bits))
+    };
+  }
+
+  async function verifyPasswordLocal(password, hashObj) {
+    if (!password || !hashObj || hashObj.alg !== 'PBKDF2-SHA256') return false;
+    var salt = bytesFromHex(hashObj.salt);
+    var expected = bytesFromHex(hashObj.hash);
+    if (!salt.length || !expected.length) return false;
+    var keyMaterial = await window.crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(String(password)),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    );
+    var bits = await window.crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: salt, iterations: Number(hashObj.iterations) || 100000, hash: 'SHA-256' },
+      keyMaterial,
+      expected.length * 8
+    );
+    var derived = new Uint8Array(bits);
+    if (derived.length !== expected.length) return false;
+    var diff = 0;
+    for (var i = 0; i < derived.length; i++) diff |= derived[i] ^ expected[i];
+    return diff === 0;
+  }
+
+  function applyStatusUi() {
+    var pill = $('mode-pill');
+    if (state.apiStatus.available) {
+      if (state.apiStatus.configured) {
+        pill.textContent = 'Cloudflare Live Publish';
+        pill.className = 'mode-pill';
+        setPublishBox('', '');
+      } else {
+        pill.textContent = 'GitHub Token Needed';
+        pill.className = 'mode-pill local';
+        setPublishBox('err', 'Authenticated! Add <code>GITHUB_TOKEN</code> in Cloudflare Pages Environment Variables to enable live publishing.');
+      }
+      $('auth-user-chip').textContent = 'Session: Encrypted Cookie';
+    } else {
+      pill.textContent = 'Local Preview Mode';
+      pill.className = 'mode-pill local';
+      $('auth-user-chip').textContent = 'Local Mode (no /api/publish)';
+    }
+  }
+
+  function checkServerStatus() {
+    return fetch('../api/status', { cache: 'no-store', credentials: 'same-origin' })
+      .then(function (r) {
+        if (!r.ok) return null;
+        return r.json().catch(function () { return null; });
+      })
+      .then(function (data) {
+        if (data && data.ok) {
+          state.apiStatus = {
+            available: true,
+            configured: !!data.configured,
+            authenticated: !!data.authenticated,
+            repo: data.repo,
+            branch: data.branch
+          };
+        } else {
+          state.apiStatus = { available: false, configured: false, authenticated: false };
+        }
+        applyStatusUi();
+      })
+      .catch(function () {
+        state.apiStatus = { available: false, configured: false, authenticated: false };
+        applyStatusUi();
+      });
+  }
+
+  function showDashboard() {
+    $('lock-screen').style.display = 'none';
+    $('admin-app').style.display = 'flex';
+    updateDraftBadge();
+    if (!state.appInitialized) {
+      state.appInitialized = true;
+      bindNavigation();
+      bindFormsAndModals();
+    }
+    applyStatusUi();
+    refreshAllViews();
+  }
+
+  function showLockScreen() {
+    $('admin-app').style.display = 'none';
+    $('lock-screen').style.display = 'flex';
+    $('lock-passcode').value = '';
+    $('lock-error').textContent = '';
+  }
+
+  function initAuthGate() {
+    var alreadyUnlocked = state.apiStatus.available
+      ? state.apiStatus.authenticated
+      : (sessionStorage.getItem(SESSION_LOCAL_UNLOCK) === '1');
+
+    if (alreadyUnlocked) {
+      showDashboard();
+    } else {
+      showLockScreen();
+    }
+
+    $('lock-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var pw = $('lock-passcode').value;
+      var btn = $('lock-submit-btn');
+      $('lock-error').textContent = '';
+      btn.disabled = true;
+
+      try {
+        if (state.apiStatus.available) {
+          var resp = await fetch('../api/login', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: pw })
+          });
+          var data = await resp.json().catch(function () { return {}; });
+          if (!resp.ok || !data.ok) {
+            throw new Error(data.error || 'Incorrect password.');
+          }
+          await checkServerStatus();
+          showDashboard();
+        } else {
+          var hashObj = state.config && state.config.admin && state.config.admin.passwordHash;
+          var ok = await verifyPasswordLocal(pw, hashObj);
+          if (!ok) throw new Error('Incorrect password.');
+          sessionStorage.setItem(SESSION_LOCAL_UNLOCK, '1');
+          showDashboard();
+        }
+      } catch (err) {
+        $('lock-error').textContent = err.message || 'Authentication failed.';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $('btn-lock-now').addEventListener('click', async function () {
+      sessionStorage.removeItem(SESSION_LOCAL_UNLOCK);
+      if (state.apiStatus.available) {
+        try {
+          await fetch('../api/logout', { method: 'POST', credentials: 'same-origin' });
+          state.apiStatus.authenticated = false;
+        } catch (e) {}
+      }
+      showLockScreen();
+    });
+  }
+
   // --- Boot ---
   function boot() {
+    var hasCatalogFlag = !!localStorage.getItem(STORAGE_CATALOG_FLAG);
     Promise.all([
       fetch('../data/site-config.json', { cache: 'no-cache' }).then(function (r) { return r.json(); }),
       fetch('../data/catalog.json', { cache: 'no-cache' }).then(function (r) { return r.json(); }),
-      readIdbCatalog()
+      hasCatalogFlag ? idbGet('catalog') : Promise.resolve(null),
+      idbGet('pendingUploads'),
+      checkServerStatus()
     ]).then(function (res) {
       state.baseConfig = res[0];
       state.baseCatalog = res[1];
@@ -142,53 +406,20 @@
         var raw = localStorage.getItem(STORAGE_CONFIG_KEY);
         if (raw) cfgOverride = JSON.parse(raw);
       } catch (e) {}
+      try {
+        var rawDel = localStorage.getItem(STORAGE_DELETES_KEY);
+        if (rawDel) state.deletedFiles = JSON.parse(rawDel) || [];
+      } catch (e) {}
+
       state.config = cfgOverride ? deepMerge(state.baseConfig, cfgOverride) : deepClone(state.baseConfig);
       state.catalog = res[2] ? res[2] : deepClone(state.baseCatalog);
-      state.hasDraft = !!(cfgOverride || res[2]);
+      state.pendingUploads = res[3] || {};
+      state.hasDraft = !!(cfgOverride || res[2] || (state.deletedFiles && state.deletedFiles.length));
 
-      initLockGate();
+      initAuthGate();
     }).catch(function (err) {
-      alert('Failed to load ../data/catalog.json or ../data/site-config.json. Make sure you are serving the site over HTTP (e.g. python -m http.server).\n' + err);
+      alert('Failed to load ../data/catalog.json or ../data/site-config.json.\n' + err);
     });
-  }
-
-  function initLockGate() {
-    var adm = state.config.admin || { requirePasscode: true, passcode: 'infinity2026' };
-    var unlocked = !adm.requirePasscode || sessionStorage.getItem(SESSION_UNLOCK_KEY) === '1';
-    if (unlocked) {
-      showApp();
-    } else {
-      $('lock-screen').style.display = 'flex';
-      $('admin-app').style.display = 'none';
-    }
-
-    $('lock-form').addEventListener('submit', function (e) {
-      e.preventDefault();
-      var entered = $('lock-passcode').value;
-      if (entered === (adm.passcode || 'infinity2026')) {
-        sessionStorage.setItem(SESSION_UNLOCK_KEY, '1');
-        $('lock-error').textContent = '';
-        showApp();
-      } else {
-        $('lock-error').textContent = 'Incorrect passcode. Please try again.';
-      }
-    });
-
-    $('btn-lock-now').addEventListener('click', function () {
-      sessionStorage.removeItem(SESSION_UNLOCK_KEY);
-      $('lock-passcode').value = '';
-      $('admin-app').style.display = 'none';
-      $('lock-screen').style.display = 'flex';
-    });
-  }
-
-  function showApp() {
-    $('lock-screen').style.display = 'none';
-    $('admin-app').style.display = 'flex';
-    updateDraftBadge();
-    bindNavigation();
-    bindFormsAndModals();
-    refreshAllViews();
   }
 
   function switchTab(tabId) {
@@ -282,6 +513,7 @@
       else badges += '<span class="badge badge-green">Visible</span> ';
       if (p.featured) badges += '<span class="badge badge-gold">Featured</span> ';
       if (p.isCustom) badges += '<span class="badge">Custom</span>';
+      else if (p.edited) badges += '<span class="badge">Edited</span>';
 
       return (
         '<tr>' +
@@ -315,6 +547,7 @@
         var item = state.catalog.products.find(function (x) { return x.slug === slug; });
         if (!item) return;
         item.hidden = !item.hidden;
+        item.edited = true;
         saveCatalogDraft().then(function () {
           refreshAllViews();
           toast(item.hidden ? 'Item hidden from showcase' : 'Item restored to showcase');
@@ -325,13 +558,17 @@
       b.addEventListener('click', function () {
         var slug = b.getAttribute('data-slug');
         if (!confirm('Remove "' + slug + '" permanently from the catalog?')) return;
+        var item = state.catalog.products.find(function (x) { return x.slug === slug; });
+        if (item && !item.isCustom && item.url && /^products\/[a-z0-9_-]+\.html$/i.test(item.url)) {
+          if (state.deletedFiles.indexOf(item.url) === -1) state.deletedFiles.push(item.url);
+        }
         state.catalog.products = state.catalog.products.filter(function (x) { return x.slug !== slug; });
         (state.catalog.collections || []).forEach(function (c) {
           c.productSlugs = (c.productSlugs || []).filter(function (s) { return s !== slug; });
         });
         saveCatalogDraft().then(function () {
           refreshAllViews();
-          toast('Item removed from catalog');
+          toast('Item removed from catalog (click Publish Live to push)');
         });
       });
     });
@@ -444,14 +681,6 @@
     $('col-modal').classList.add('open');
   }
 
-  function readFileAsDataUrl(file) {
-    return new Promise(function (resolve) {
-      var reader = new FileReader();
-      reader.onload = function (e) { resolve(e.target.result); };
-      reader.readAsDataURL(file);
-    });
-  }
-
   function populateSettingsForms() {
     var c = state.config;
     var wa = c.whatsapp || {};
@@ -459,7 +688,6 @@
     var lbl = c.labels || {};
     var hp = c.homepage || {};
     var th = c.theme || {};
-    var adm = c.admin || {};
 
     $('wa-number').value = wa.number || '';
     $('wa-display-phone').value = wa.displayPhone || '';
@@ -478,9 +706,6 @@
     $('hp-about-heading').value = hp.aboutHeading || 'About Us';
     $('hp-about-text').value = hp.aboutText || '';
     $('theme-custom-css').value = th.customCss || '';
-
-    $('sec-require').checked = adm.requirePasscode !== false;
-    $('sec-passcode').value = adm.passcode || 'infinity2026';
   }
 
   function updateWaPreview() {
@@ -502,32 +727,207 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
 
+  function preparePublishPayload() {
+    var publishCatalog = deepClone(state.catalog);
+    var publishConfig = deepClone(state.config);
+    publishConfig.admin = {
+      authMode: 'password-hash',
+      passwordHash: (state.config && state.config.admin && state.config.admin.passwordHash) ||
+        (state.baseConfig && state.baseConfig.admin && state.baseConfig.admin.passwordHash)
+    };
+
+    var rev = String(Date.now());
+    publishCatalog.rev = rev;
+    publishCatalog.hasPublishedEdits = true;
+
+    var uploads = [];
+    var urlToRepoPath = {};
+    var counter = 0;
+
+    function mapImage(src, slugHint) {
+      if (!src || typeof src !== 'string') return src;
+      if (!src.startsWith('data:')) return src;
+      if (urlToRepoPath[src]) return urlToRepoPath[src];
+
+      var pending = state.pendingUploads[src];
+      var base64 = pending ? pending.base64 : (src.split(',')[1] || '');
+      var ext = pending ? pending.ext : 'webp';
+      if (!pending) {
+        var mm = src.match(/^data:image\/([a-z0-9+]+);base64,/i);
+        if (mm) ext = mm[1].toLowerCase().replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+      }
+      counter++;
+      var cleanHint = slugify(slugHint || (pending && pending.nameHint) || 'artwork').slice(0, 48);
+      var repoPath = 'cdn/shop/products/custom/' + cleanHint + '-' + rev + '-' + counter + '.' + ext;
+      urlToRepoPath[src] = repoPath;
+      uploads.push({ path: repoPath, base64: base64 });
+      return repoPath;
+    }
+
+    (publishCatalog.products || []).forEach(function (p) {
+      if (Array.isArray(p.images) && p.images.length) {
+        p.images = p.images.map(function (img) { return mapImage(img, p.slug); });
+        p.hoverImage = mapImage(p.hoverImage || p.images[1] || p.images[0], p.slug);
+      }
+    });
+
+    (publishCatalog.collections || []).forEach(function (c) {
+      if (c.image) c.image = mapImage(c.image, 'col-' + c.slug);
+    });
+
+    return {
+      catalog: publishCatalog,
+      config: publishConfig,
+      uploads: uploads,
+      deletes: (state.deletedFiles || []).slice(0, 25),
+      rev: rev
+    };
+  }
+
+  function pollUntilLive(expectedRev, commitUrl, shortSha) {
+    var attempts = 0;
+    var maxAttempts = 40; // ~2 minutes
+
+    function tick() {
+      attempts++;
+      fetch('../data/catalog.json?bust=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (live) {
+          if (live && live.rev === expectedRev) {
+            setPublishBox('ok', '<strong>Live!</strong> Cloudflare Pages finished deploying (<a href="' + escHtml(commitUrl) + '" target="_blank">commit ' + escHtml(shortSha) + '</a>). All visitors now see your updates.');
+            toast('Changes are now live!');
+            return;
+          }
+          if (attempts >= maxAttempts) {
+            setPublishBox('ok', 'Committed (<a href="' + escHtml(commitUrl) + '" target="_blank">' + escHtml(shortSha) + '</a>). Cloudflare Pages build is still finishing — refresh the live site shortly.');
+            return;
+          }
+          setPublishBox('', 'Committed (<a href="' + escHtml(commitUrl) + '" target="_blank">' + escHtml(shortSha) + '</a>). Waiting for Cloudflare Pages build to go live... (' + (attempts * 3) + 's)');
+          setTimeout(tick, 3000);
+        })
+        .catch(function () {
+          if (attempts < maxAttempts) setTimeout(tick, 3000);
+        });
+    }
+
+    setTimeout(tick, 4000);
+  }
+
+  async function publishLive() {
+    if (state.isPublishing) return;
+    if (!state.apiStatus.available) {
+      alert('Cloudflare Live Publish is only active on your deployed Cloudflare Pages site (with /api/publish). Locally, use "Save Directly to Local Folder" or "Export JSON" in the Publish & Export tab.');
+      return;
+    }
+    if (!state.apiStatus.configured) {
+      alert('GITHUB_TOKEN is not configured in Cloudflare Pages environment variables yet.');
+      return;
+    }
+
+    var payload = preparePublishPayload();
+    if (payload.uploads.length > 15) {
+      alert('You have ' + payload.uploads.length + ' new images queued. Please publish up to 15 new uploaded images per batch.');
+      return;
+    }
+
+    state.isPublishing = true;
+    $('btn-publish-live').disabled = true;
+    $('btn-publish-live-tab').disabled = true;
+    setPublishBox('', 'Uploading ' + payload.uploads.length + ' image(s) and committing updates to GitHub...');
+
+    try {
+      var msgEl = $('pub-message');
+      var customMsg = msgEl ? msgEl.value.trim() : '';
+      var resp = await fetch('../api/publish', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          catalog: payload.catalog,
+          config: payload.config,
+          uploads: payload.uploads,
+          deletes: payload.deletes,
+          message: customMsg
+        })
+      });
+      var data = await resp.json().catch(function () { return { ok: false, error: 'Invalid server response (' + resp.status + ')' }; });
+      if (!resp.ok || !data.ok) {
+        throw new Error(data.error || ('Publish failed (' + resp.status + ')'));
+      }
+
+      // Sync local state to published snapshot and clear browser draft
+      state.baseCatalog = payload.catalog;
+      state.baseConfig = payload.config;
+      state.catalog = deepClone(payload.catalog);
+      state.config = deepClone(payload.config);
+      await clearDrafts();
+      state.hasDraft = false;
+      updateDraftBadge();
+      if (msgEl) msgEl.value = '';
+      refreshAllViews();
+
+      var shortSha = String(data.commitSha || '').slice(0, 7);
+      setPublishBox('', 'Committed (<a href="' + escHtml(data.commitUrl) + '" target="_blank">' + escHtml(shortSha) + '</a>). Waiting for Cloudflare Pages build to go live...');
+      pollUntilLive(payload.rev, data.commitUrl, shortSha);
+    } catch (err) {
+      setPublishBox('err', 'Publish failed: ' + escHtml(err.message));
+      toast('Publish failed: ' + err.message);
+    } finally {
+      state.isPublishing = false;
+      $('btn-publish-live').disabled = false;
+      $('btn-publish-live-tab').disabled = false;
+    }
+  }
+
   async function saveToFolderDirect() {
     if (!window.showDirectoryPicker) {
-      alert('Direct folder save requires Chrome or Edge. Downloading JSON files instead so you can drop them into data/.');
-      downloadJson('catalog.json', state.catalog, true);
-      downloadJson('site-config.json', state.config, false);
+      alert('Direct folder save requires Chrome or Edge. Downloading JSON files instead.');
+      var p = preparePublishPayload();
+      downloadJson('catalog.json', p.catalog, true);
+      downloadJson('site-config.json', p.config, false);
       return;
     }
     try {
+      var p = preparePublishPayload();
       var dir = state.dirHandle || await window.showDirectoryPicker({ mode: 'readwrite' });
       state.dirHandle = dir;
-      var dataDir = await dir.getDirectoryHandle('data', { create: true });
 
+      if (p.uploads.length) {
+        var cdnDir = await dir.getDirectoryHandle('cdn', { create: true });
+        var shopDir = await cdnDir.getDirectoryHandle('shop', { create: true });
+        var prodDir = await shopDir.getDirectoryHandle('products', { create: true });
+        var customDir = await prodDir.getDirectoryHandle('custom', { create: true });
+        for (var i = 0; i < p.uploads.length; i++) {
+          var u = p.uploads[i];
+          var fname = u.path.split('/').pop();
+          var binStr = atob(u.base64);
+          var bytes = new Uint8Array(binStr.length);
+          for (var j = 0; j < binStr.length; j++) bytes[j] = binStr.charCodeAt(j);
+          var fh = await customDir.getFileHandle(fname, { create: true });
+          var fw = await fh.createWritable();
+          await fw.write(bytes);
+          await fw.close();
+        }
+      }
+
+      var dataDir = await dir.getDirectoryHandle('data', { create: true });
       var catFile = await dataDir.getFileHandle('catalog.json', { create: true });
       var catW = await catFile.createWritable();
-      await catW.write(JSON.stringify(state.catalog));
+      await catW.write(JSON.stringify(p.catalog));
       await catW.close();
 
       var cfgFile = await dataDir.getFileHandle('site-config.json', { create: true });
       var cfgW = await cfgFile.createWritable();
-      await cfgW.write(JSON.stringify(state.config, null, 2));
+      await cfgW.write(JSON.stringify(p.config, null, 2));
       await cfgW.close();
 
       await clearDrafts();
+      state.catalog = p.catalog;
+      state.config = p.config;
       state.hasDraft = false;
       updateDraftBadge();
-      toast('Saved catalog.json and site-config.json directly into data/!');
+      refreshAllViews();
+      toast('Saved data/*.json and ' + p.uploads.length + ' image(s) directly to folder!');
     } catch (err) {
       if (err && err.name !== 'AbortError') {
         alert('Could not write directly to folder: ' + err.message);
@@ -558,8 +958,13 @@
     });
     $('it-img-upload').addEventListener('change', async function (e) {
       for (var i = 0; i < e.target.files.length; i++) {
-        var dataUrl = await readFileAsDataUrl(e.target.files[i]);
-        state.editingImages.push(dataUrl);
+        try {
+          var opt = await optimizeImageFile(e.target.files[i]);
+          state.pendingUploads[opt.dataUrl] = { base64: opt.base64, ext: opt.ext, nameHint: opt.nameHint };
+          state.editingImages.push(opt.dataUrl);
+        } catch (err) {
+          toast(err.message);
+        }
       }
       e.target.value = '';
       renderImgChips();
@@ -606,12 +1011,12 @@
       itemObj.descriptionHtml = $('it-desc').value;
       itemObj.featured = $('it-featured').checked;
       itemObj.hidden = $('it-hidden').checked;
+      if (existing) itemObj.edited = true;
 
       if (!existing) {
         state.catalog.products.unshift(itemObj);
       }
 
-      // Sync collection productSlugs
       (state.catalog.collections || []).forEach(function (c) {
         c.productSlugs = (c.productSlugs || []).filter(function (s) { return s !== slug; });
         if (checkedCats.indexOf(c.slug) !== -1) c.productSlugs.unshift(slug);
@@ -620,7 +1025,7 @@
       saveCatalogDraft().then(function () {
         $('item-modal').classList.remove('open');
         refreshAllViews();
-        toast(existing ? 'Artwork updated!' : 'New artwork added!');
+        toast(existing ? 'Artwork saved to draft (click Publish Live when ready)' : 'New artwork added (click Publish Live when ready)');
       });
     });
 
@@ -632,7 +1037,11 @@
       if (!$('co-orig-slug').value) $('co-slug').value = slugify($('co-title').value);
     });
     $('co-img-upload').addEventListener('change', async function (e) {
-      if (e.target.files[0]) $('co-image').value = await readFileAsDataUrl(e.target.files[0]);
+      if (e.target.files[0]) {
+        var opt = await optimizeImageFile(e.target.files[0]);
+        state.pendingUploads[opt.dataUrl] = { base64: opt.base64, ext: opt.ext, nameHint: opt.nameHint };
+        $('co-image').value = opt.dataUrl;
+      }
     });
     $('col-form').addEventListener('submit', function (e) {
       e.preventDefault();
@@ -645,6 +1054,7 @@
         existing.slug = slug;
         existing.image = $('co-image').value.trim();
         existing.hidden = $('co-hidden').checked;
+        existing.edited = true;
       } else {
         state.catalog.collections.push({
           slug: slug,
@@ -682,7 +1092,7 @@
       state.config.footer.description = $('footer-desc').value.trim();
       saveConfigDraft();
       renderOverview();
-      toast('WhatsApp & Showcase settings saved!');
+      toast('WhatsApp & Showcase settings saved to draft!');
     });
 
     // Theme & Homepage form
@@ -695,29 +1105,20 @@
       state.config.homepage.aboutHeading = $('hp-about-heading').value.trim();
       state.config.homepage.aboutText = $('hp-about-text').value.trim();
       saveConfigDraft();
-      toast('Theme & Homepage customization saved!');
+      toast('Theme & Homepage customization saved to draft!');
     });
 
-    // Security form
-    $('form-security').addEventListener('submit', function (e) {
-      e.preventDefault();
-      state.config.admin = {
-        requirePasscode: $('sec-require').checked,
-        passcode: $('sec-passcode').value
-      };
-      saveConfigDraft();
-      toast('Admin security settings updated!');
-    });
-
-    // Export / Save / Import
+    // Publish / Export / Import
+    $('btn-publish-live').addEventListener('click', publishLive);
+    $('btn-publish-live-tab').addEventListener('click', publishLive);
     $('btn-quick-export').addEventListener('click', function () {
-      downloadJson('catalog.json', state.catalog, true);
-      setTimeout(function () { downloadJson('site-config.json', state.config, false); }, 250);
+      var p = preparePublishPayload();
+      downloadJson('catalog.json', p.catalog, true);
+      setTimeout(function () { downloadJson('site-config.json', p.config, false); }, 250);
       toast('Downloading catalog.json & site-config.json');
     });
-    $('btn-dl-catalog').addEventListener('click', function () { downloadJson('catalog.json', state.catalog, true); });
-    $('btn-dl-config').addEventListener('click', function () { downloadJson('site-config.json', state.config, false); });
-    $('btn-quick-save-folder').addEventListener('click', saveToFolderDirect);
+    $('btn-dl-catalog').addEventListener('click', function () { downloadJson('catalog.json', preparePublishPayload().catalog, true); });
+    $('btn-dl-config').addEventListener('click', function () { downloadJson('site-config.json', preparePublishPayload().config, false); });
     $('btn-fs-save').addEventListener('click', saveToFolderDirect);
 
     $('imp-catalog').addEventListener('change', function (e) {
@@ -748,6 +1149,30 @@
     $('btn-reset-drafts').addEventListener('click', function () {
       if (!confirm('Discard all unpublished browser drafts and reload from published data/*.json?')) return;
       clearDrafts().then(function () { window.location.reload(); });
+    });
+
+    // Security form (salted PBKDF2-SHA256 password update)
+    $('form-security').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var p1 = $('sec-new-pass').value;
+      var p2 = $('sec-confirm-pass').value;
+      if (p1.length < 6) {
+        alert('Password must be at least 6 characters.');
+        return;
+      }
+      if (p1 !== p2) {
+        alert('Passwords do not match.');
+        return;
+      }
+      var newHash = await hashPasswordPbkdf2(p1);
+      state.config.admin = {
+        authMode: 'password-hash',
+        passwordHash: newHash
+      };
+      saveConfigDraft();
+      $('sec-new-pass').value = '';
+      $('sec-confirm-pass').value = '';
+      toast('Encrypted password hash updated in draft! Click Publish Live to apply.');
     });
   }
 

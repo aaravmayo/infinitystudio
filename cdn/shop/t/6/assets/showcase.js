@@ -349,18 +349,15 @@
     var detailRoot = document.querySelector('.product-detail');
     if (!detailRoot) return;
 
-    if (isDynamicTemplate && !product) {
-      detailRoot.innerHTML = '<div class="container py-5 text-center text-white"><h2>Artwork Not Found</h2><p>The requested piece could not be located.</p><a href="collections/all.html" class="btn-whatsapp-inquire mt-3">Browse All Works</a></div>';
+    if ((!product || product.hidden) && (isDynamicTemplate || catalog.hasPublishedEdits || isDraft)) {
+      var titleMissing = !product ? 'Artwork Not Found' : 'Artwork Currently Unavailable';
+      var descMissing = !product ? 'This artwork is no longer listed in the showcase.' : 'This work is not currently listed in the showcase.';
+      detailRoot.innerHTML = '<div class="container py-5 text-center text-white"><h2>' + titleMissing + '</h2><p>' + descMissing + '</p><a href="' + ROOT_PREFIX + 'collections/all.html" class="btn-whatsapp-inquire mt-3">Browse All Works</a></div>';
       return;
     }
 
-    if (product && product.hidden) {
-      detailRoot.innerHTML = '<div class="container py-5 text-center text-white"><h2>Artwork Currently Unavailable</h2><p>This work is not currently listed in the showcase.</p><a href="' + ROOT_PREFIX + 'collections/all.html" class="btn-whatsapp-inquire mt-3">Browse All Works</a></div>';
-      return;
-    }
-
-    // Hydrate dynamic template OR admin-modified product
-    if (product && (isDynamicTemplate || isDraft || product.isCustom)) {
+    // Hydrate dynamic template, admin draft, or published edited/custom product
+    if (product && (isDynamicTemplate || isDraft || product.isCustom || product.edited)) {
       document.title = product.title + ' – ' + (config.siteName || 'Infinity');
       var bc = detailRoot.querySelector('.bread-crumb label');
       if (bc) bc.textContent = product.title;
@@ -482,10 +479,10 @@
     }
     syncInquiryState();
 
-    // Hide any hidden related products
+    // Hide any deleted or hidden related products
     detailRoot.parentNode.querySelectorAll('.product-item-v2[data-product-slug]').forEach(function (card) {
       var rslug = card.getAttribute('data-product-slug');
-      if (productsBySlug[rslug] && productsBySlug[rslug].hidden) {
+      if (rslug && (!productsBySlug[rslug] || productsBySlug[rslug].hidden)) {
         var col = card.closest('[class*="col-"]');
         if (col) col.style.display = 'none';
       }
@@ -707,7 +704,7 @@
       }
     });
 
-    if (isDynamicCol || state.q || state.tag || urlParams.get('sort_by') || isDraft || hasHiddenInCollection || hasCustomInCollection) {
+    if (isDynamicCol || state.q || state.tag || urlParams.get('sort_by') || isDraft || catalog.hasPublishedEdits || hasHiddenInCollection || hasCustomInCollection) {
       renderGrid();
     }
   }
@@ -715,7 +712,7 @@
   function wireCollectionsIndex(config, catalog, isDraft) {
     var listRow = document.querySelector('.list-category.row');
     if (!listRow) return;
-    if (!isDraft && !(catalog.collections || []).some(function (c) { return c.isCustom || c.hidden; })) return;
+    if (!isDraft && !catalog.hasPublishedEdits && !(catalog.collections || []).some(function (c) { return c.isCustom || c.hidden || c.edited; })) return;
 
     var visibleCols = (catalog.collections || []).filter(function (c) { return !c.hidden && c.slug !== 'all'; });
     var products = (catalog.products || []).filter(function (p) { return !p.hidden; });
@@ -743,16 +740,15 @@
   function wireHomepageOverrides(config, catalog, productsBySlug, isDraft) {
     if (!document.getElementById('shopify-section-1603792885c3f29e10')) return;
 
-    // Hide hidden featured products on homepage
+    // Hide deleted or hidden featured products on homepage
     document.querySelectorAll('.product-item-v2[data-product-slug]').forEach(function (card) {
       var slug = card.getAttribute('data-product-slug');
-      if (productsBySlug[slug] && productsBySlug[slug].hidden) {
+      if (slug && (!productsBySlug[slug] || productsBySlug[slug].hidden)) {
         var wrap = card.closest('.slick-slide, [class*="col-"]');
         if (wrap) wrap.style.display = 'none';
       }
     });
 
-    if (!isDraft) return;
     var hp = config.homepage || {};
     var aboutH = document.querySelector('#shopify-section-16034308403b3b95ce h2, #shopify-section-16034308403b3b95ce h3');
     if (aboutH && hp.aboutHeading) aboutH.textContent = hp.aboutHeading;

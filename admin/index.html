@@ -10,17 +10,17 @@
 </head>
 <body>
 
-  <!-- Passcode Gate -->
+  <!-- Password Gate (verified server-side via PBKDF2 + HttpOnly cookie on Cloudflare Pages) -->
   <div id="lock-screen" class="lock-screen">
     <div class="lock-card">
       <img src="../cdn/shop/files/92x25px-orign-logo-03.png" alt="Infinity Studio">
       <h2>Studio Admin</h2>
-      <p>Enter your studio passcode to manage artworks, collections, WhatsApp inquiry settings, and showcase customization.</p>
+      <p>Enter your studio password to manage artworks, upload photos, and publish live updates.</p>
       <form id="lock-form">
         <div class="field">
-          <input type="password" id="lock-passcode" class="input" placeholder="Enter passcode" autocomplete="current-password" required>
+          <input type="password" id="lock-passcode" class="input" placeholder="Enter studio password" autocomplete="current-password" required>
         </div>
-        <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">Unlock Admin Panel</button>
+        <button type="submit" id="lock-submit-btn" class="btn btn-primary" style="width:100%; justify-content:center;">Unlock Admin Panel</button>
       </form>
       <div id="lock-error" class="lock-error"></div>
     </div>
@@ -43,8 +43,9 @@
         <li class="nav-item" data-tab="security">Admin Security</li>
       </ul>
       <div class="sidebar-footer">
+        <div id="auth-user-chip" class="auth-user-chip">Checking connection...</div>
         <a href="../index.html" target="_blank" class="btn btn-sm" style="justify-content:center;">Preview Live Site &nearr;</a>
-        <button id="btn-lock-now" type="button" class="btn btn-sm btn-danger" style="justify-content:center;">Lock Panel</button>
+        <button id="btn-lock-now" type="button" class="btn btn-sm btn-danger" style="justify-content:center;">Lock / Sign Out</button>
       </div>
     </aside>
 
@@ -52,13 +53,18 @@
       <header class="topbar">
         <h1 id="topbar-title" class="topbar-title">Overview</h1>
         <div class="topbar-actions">
-          <span id="draft-pill" class="draft-pill">Unsaved Local Draft Active</span>
-          <button id="btn-quick-save-folder" type="button" class="btn btn-success btn-sm" title="Write catalog.json &amp; site-config.json directly to your website folder (Chrome/Edge)">Save to Folder</button>
-          <button id="btn-quick-export" type="button" class="btn btn-primary btn-sm">Export JSON</button>
+          <span id="mode-pill" class="mode-pill local">Checking mode...</span>
+          <span id="draft-pill" class="draft-pill">Unpublished Local Changes</span>
+          <button id="btn-publish-live" type="button" class="btn btn-success btn-sm">Publish Live</button>
+          <button id="btn-quick-export" type="button" class="btn btn-sm">Export JSON</button>
         </div>
       </header>
 
       <div class="content">
+        <div id="publish-progress-box" class="publish-progress-box">
+          <div id="publish-progress-text"></div>
+        </div>
+
         <!-- OVERVIEW -->
         <section id="tab-overview" class="tab-pane active">
           <div class="stats-grid">
@@ -88,15 +94,15 @@
               <button type="button" class="btn btn-primary" id="qa-add-item">+ Add New Artwork / Item</button>
               <button type="button" class="btn" id="qa-add-col">+ Create Collection</button>
               <button type="button" class="btn" id="qa-whatsapp">Configure WhatsApp Inquiry</button>
-              <button type="button" class="btn" id="qa-publish">Export / Publish Changes</button>
+              <button type="button" class="btn btn-success" id="qa-publish">Publish Live to Website</button>
             </div>
           </div>
 
           <div class="card">
-            <div class="card-header"><h3>How Static Publishing Works</h3></div>
+            <div class="card-header"><h3>On-the-Spot Publishing (Cloudflare Pages)</h3></div>
             <p style="color:var(--muted); margin:0;">
-              Every edit you make here saves immediately to your browser's local storage/IndexedDB so you can preview changes live on the website right away.
-              When you are ready to publish permanently for all visitors: click <strong>Save to Folder</strong> (Chrome/Edge) to overwrite <code>data/catalog.json</code> and <code>data/site-config.json</code> directly in your site directory, or click <strong>Export JSON</strong> and drop both files into the <code>data/</code> folder on your static host.
+              Make any edits to artworks, photos, collections, or WhatsApp settings — every change previews immediately in your browser via <strong>Preview Live Site</strong>.
+              When ready for visitors to see your updates, click <strong>Publish Live</strong> in the top bar: your changes and optimized artwork photos are committed directly to GitHub and deployed automatically by Cloudflare Pages in ~30–60 seconds.
             </p>
           </div>
         </section>
@@ -267,12 +273,17 @@
         <!-- PUBLISH & EXPORT -->
         <section id="tab-publish" class="tab-pane">
           <div class="card">
-            <div class="card-header"><h3>Publish Static Files</h3></div>
+            <div class="card-header"><h3>Publish Live to Cloudflare Pages</h3></div>
             <p style="color:var(--muted);">
-              To make your changes live for all visitors without any backend server, export both JSON files into the <code>data/</code> directory of your site.
+              Click <strong>Publish Live</strong> to commit your catalog, settings, and newly uploaded artwork photos directly to GitHub in one atomic commit. Cloudflare Pages will rebuild and deploy automatically (~30–60 seconds).
             </p>
+            <div class="field" style="max-width:520px;">
+              <label>Optional Commit Note</label>
+              <input type="text" id="pub-message" class="input" placeholder="e.g. Added new paintings and updated WhatsApp message">
+            </div>
             <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:20px;">
-              <button type="button" class="btn btn-success" id="btn-fs-save">Save Directly to Site Folder (Chrome/Edge)</button>
+              <button type="button" class="btn btn-success" id="btn-publish-live-tab">Publish Live Now</button>
+              <button type="button" class="btn" id="btn-fs-save">Save Directly to Local Folder (Chrome/Edge)</button>
               <button type="button" class="btn btn-primary" id="btn-dl-catalog">Download catalog.json</button>
               <button type="button" class="btn btn-primary" id="btn-dl-config">Download site-config.json</button>
             </div>
@@ -296,23 +307,22 @@
         <section id="tab-security" class="tab-pane">
           <form id="form-security" class="card">
             <div class="card-header">
-              <h3>Admin Passcode Gate</h3>
-              <button type="submit" class="btn btn-primary">Update Security</button>
+              <h3>Change Studio Password</h3>
+              <button type="submit" class="btn btn-primary">Update Password</button>
             </div>
-            <div class="switch-row">
-              <div>
-                <strong>Require Passcode on Admin Entry</strong>
-                <div style="font-size:12px; color:var(--muted);">Recommended when hosting `/admin/` publicly.</div>
-              </div>
-              <input type="checkbox" id="sec-require">
-            </div>
-            <div class="field" style="margin-top:14px; max-width:340px;">
-              <label>Admin Passcode</label>
-              <input type="text" id="sec-passcode" class="input" required>
-            </div>
-            <p style="font-size:12px; color:var(--muted);">
-              Note: On a pure static site, `/admin/` is hidden by URL (not linked anywhere) and gated in browser UI. Keep your exported <code>site-config.json</code> updated when changing the passcode.
+            <p style="color:var(--muted); margin-top:0;">
+              Your password is never stored in plain text — it is salted and encrypted with <strong>PBKDF2-SHA256</strong> (100,000 iterations) before saving to <code>data/site-config.json</code>. After updating, click <strong>Publish Live</strong> so the new password takes effect on Cloudflare Pages.
             </p>
+            <div class="form-grid" style="max-width:620px;">
+              <div class="field">
+                <label>New Password (min 6 characters)</label>
+                <input type="password" id="sec-new-pass" class="input" minlength="6" autocomplete="new-password" required>
+              </div>
+              <div class="field">
+                <label>Confirm New Password</label>
+                <input type="password" id="sec-confirm-pass" class="input" minlength="6" autocomplete="new-password" required>
+              </div>
+            </div>
           </form>
         </section>
       </div>
@@ -340,7 +350,7 @@
         </div>
 
         <div class="field">
-          <label>Images (Upload image files or add relative path / URL)</label>
+          <label>Images (Upload image files — auto-optimized for web — or add path / URL)</label>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <input type="text" id="it-img-url" class="input" style="flex:1;" placeholder="e.g. cdn/shop/products/Pteripus1.jpg or https://...">
             <button type="button" class="btn" id="it-add-img-url">Add URL</button>
