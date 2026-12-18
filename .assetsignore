@@ -1,0 +1,15 @@
+src
+src/**
+functions
+functions/**
+wrangler.jsonc
+wrangler.toml
+.assetsignore
+.git
+.git/**
+.gitignore
+node_modules
+node_modules/**
+GEMINI.md
+AGENTS.md
+agents.md
